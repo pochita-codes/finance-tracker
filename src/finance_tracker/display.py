@@ -10,9 +10,6 @@ from rich.text import Text
 
 console = Console()
 
-BLOCK_FULL = "█"
-BLOCK_CHARS = " ▏▎▍▌▋▊▉█"
-
 
 # ---------------------------------------------------------------------------
 # Categories table (for '?')
@@ -66,60 +63,6 @@ def show_overview(data):
 
     console.print()
     console.print(table)
-    console.print()
-
-
-# ---------------------------------------------------------------------------
-# Savings progress
-# ---------------------------------------------------------------------------
-def _make_bar(value, max_val, width=30):
-    if max_val <= 0:
-        return ""
-    ratio = abs(value) / max_val
-    filled = ratio * width
-    full_blocks = int(filled)
-    frac = filled - full_blocks
-    frac_idx = int(frac * 8)
-    bar = BLOCK_FULL * full_blocks
-    if frac_idx > 0 and full_blocks < width:
-        bar += BLOCK_CHARS[frac_idx]
-    return bar
-
-
-def show_savings_chart(savings_data, filter_label=None):
-    if not savings_data:
-        console.print("  No data for the selected range.\n")
-        return
-
-    title = "Monthly Remaining"
-    if filter_label:
-        title += f" — {filter_label}"
-
-    total_remaining = sum(d["remaining"] for d in savings_data)
-    max_abs = max(abs(d["remaining"]) for d in savings_data) if savings_data else 1
-
-    table = Table(title=title, title_style="", min_width=60, pad_edge=True)
-    table.add_column("Month", style="bold")
-    table.add_column("Chart", no_wrap=True)
-    table.add_column("Remaining", justify="right")
-
-    for d in savings_data:
-        label = f"{d['ym'][0]}-{d['ym'][1]:02d}"
-        remaining = d["remaining"]
-        bar = _make_bar(remaining, max_abs)
-        if remaining >= 0:
-            bar_text = Text(bar, style="green")
-            val_text = Text(f"${remaining:,.2f}", style="green")
-        else:
-            bar_text = Text(bar, style="red")
-            val_text = Text(f"-${abs(remaining):,.2f}", style="red")
-        table.add_row(label, bar_text, val_text)
-
-    console.print()
-    console.print(table)
-    console.print()
-    total_style = "green bold" if total_remaining >= 0 else "red bold"
-    console.print(f"  Total Saved: ", Text(f"${total_remaining:,.2f}", style=total_style))
     console.print()
 
 
@@ -183,6 +126,8 @@ def show_detailed(groups, year, month):
     month_name = calendar.month_name[month]
     console.print()
     console.print(f"Detailed Expense Overview — {month_name} {year}")
+    if not groups:
+        console.print("  No matching categories.")
     console.print()
 
     for category, subs in groups.items():
@@ -225,16 +170,61 @@ def show_detailed(groups, year, month):
 
 
 # ---------------------------------------------------------------------------
+# Import preview
+# ---------------------------------------------------------------------------
+def show_import_preview(to_add, transfers, skipped, already, warnings):
+    """to_add: dicts with when/merchant/category/sub/amount.
+    transfers: [(when, type, amount)]. skipped: [(when, label, amount)]."""
+    console.print()
+    if to_add:
+        table = Table(title="Ready to import", title_style="", pad_edge=True)
+        table.add_column("Date")
+        table.add_column("Description")
+        table.add_column("Category > Sub-category")
+        table.add_column("Amount", justify="right")
+        for r in to_add:
+            amt = r["amount"]
+            style = "red" if amt < 0 else "green"
+            sign = "-" if amt < 0 else "+"
+            table.add_row(
+                f"{r['when']:%Y-%m-%d %H:%M}",
+                r["merchant"],
+                f"{r['category']} > {r['sub']}",
+                Text(f"{sign}${abs(amt):,.2f}", style=style),
+            )
+        console.print(table)
+        net = sum(r["amount"] for r in to_add)
+        console.print(f"  Net: {'-' if net < 0 else '+'}${abs(net):,.2f} across {len(to_add)} transaction(s)")
+    else:
+        console.print("  Nothing new to import.")
+
+    console.print()
+    console.print(f"  Already imported (skipped): {len(already)}")
+    console.print(f"  Transfers (not income or spending, skipped): {len(transfers)}")
+    for when, typ, amt in transfers:
+        console.print(f"    [dim]{when:%Y-%m-%d %H:%M}  {typ}  {"-" if amt < 0 else "+"}${abs(amt):,.2f}[/dim]")
+    console.print(f"  Skipped by you: {len(skipped)}")
+    for when, label, amt in skipped:
+        console.print(f"    [dim]{when:%Y-%m-%d %H:%M}  {label}  {"-" if amt < 0 else "+"}${abs(amt):,.2f}[/dim]")
+    if warnings:
+        console.print()
+        console.print("  [yellow]Possible duplicates of existing entries "
+                      "(same amount within a day) — still imported:[/yellow]")
+        for w in warnings:
+            console.print(f"    [yellow]{w}[/yellow]")
+    console.print()
+
+
+# ---------------------------------------------------------------------------
 # Summary sub-menu display
 # ---------------------------------------------------------------------------
 def show_summary_menu():
     console.print()
     console.print("What would you like to see? (Refer to the descriptions below for each view.)")
     console.print()
-    console.print(r"  \[o]verview  \[s]avings progress  \[e]xpense patterns  \[d]etailed  (blank to go back)")
+    console.print(r"  \[o]verview  \[e]xpense patterns  \[d]etailed  (blank to go back)")
     console.print()
     console.print("  [dim]o — Overview:[/dim]          Big-picture snapshot for a month: spendable income, total spent, remaining, and budget utilization.")
-    console.print("  [dim]s — Savings progress:[/dim]  Month-by-month remaining (budget minus spent) over a date range. Filterable by category or sub-category.")
     console.print("  [dim]e — Expense patterns:[/dim]  Calendar view of daily spending for a month with daily and weekly averages. Filterable by category or sub-category.")
-    console.print("  [dim]d — Detailed:[/dim]          Per-category tables showing every sub-category's budget vs. spent, with color-coded over/under indicators.")
+    console.print("  [dim]d — Detailed:[/dim]          Per-category tables of each sub-category's budget vs. spent, color-coded over/under. Show all categories or pick one or more.")
     console.print()

@@ -83,59 +83,6 @@ def compute_overview(wb, year, month):
 
 
 # ---------------------------------------------------------------------------
-# Savings progress (multi-month, with optional category/sub filter)
-# ---------------------------------------------------------------------------
-def compute_savings_range(wb, start_ym, end_ym,
-                          filter_category=None, filter_sub=None):
-    """
-    Compute monthly remaining (budget - spent) for each month in range.
-
-    No filter: remaining = spendable_income - total_spent
-    Category filter: remaining = category_budget - category_spent
-    Sub-category filter: remaining = sub_budget - sub_spent
-    """
-    expense_budgets = load_expense_budgets(wb)
-
-    # Determine the budget base for the filter
-    if filter_sub:
-        budget_base = sum(amt for _, sub, amt in expense_budgets
-                         if sub.lower() == filter_sub.lower())
-    elif filter_category:
-        budget_base = sum(amt for cat, _, amt in expense_budgets
-                         if cat.lower() == filter_category.lower())
-    else:
-        budget_base = get_spendable_income(wb)
-
-    results = []
-    y, m = start_ym
-    ey, em = end_ym
-    while (y, m) <= (ey, em):
-        agg = compute_month(wb, y, m)
-
-        if filter_sub:
-            spent = sum(v for (cat, sub), v in agg["spent_by_sub"].items()
-                       if sub.lower() == filter_sub.lower())
-        elif filter_category:
-            spent = sum(v for (cat, sub), v in agg["spent_by_sub"].items()
-                       if cat.lower() == filter_category.lower())
-        else:
-            spent = agg["total_out"]
-
-        remaining = budget_base - spent
-        results.append({
-            "ym": (y, m),
-            "budget": budget_base,
-            "spent": spent,
-            "remaining": remaining,
-        })
-        m += 1
-        if m > 12:
-            m = 1
-            y += 1
-    return results
-
-
-# ---------------------------------------------------------------------------
 # Expense patterns (daily, with optional category/sub filter)
 # ---------------------------------------------------------------------------
 def compute_daily_spending(wb, year, month,
@@ -174,12 +121,16 @@ def compute_daily_spending(wb, year, month,
 # ---------------------------------------------------------------------------
 # Detailed expense overview
 # ---------------------------------------------------------------------------
-def compute_detailed(wb, year, month):
+def compute_detailed(wb, year, month, categories=None):
+    """categories: optional list of category names to include (None = all)."""
+    wanted = {c.lower() for c in categories} if categories else None
     agg = compute_month(wb, year, month)
     expense_budgets = load_expense_budgets(wb)
 
     groups = OrderedDict()
     for cat, sub, bud in expense_budgets:
+        if wanted is not None and cat.lower() not in wanted:
+            continue
         if cat not in groups:
             groups[cat] = []
         spent = round(agg["spent_by_sub"].get((cat, sub), 0.0), 2)

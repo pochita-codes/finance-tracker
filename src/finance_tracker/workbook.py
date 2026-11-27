@@ -2,6 +2,7 @@
 workbook.py — everything that touches the Excel file directly.
 """
 
+from copy import copy
 from datetime import datetime
 from pathlib import Path
 import shutil
@@ -17,6 +18,11 @@ SHEET_CATEGORIES = "Categories"
 SHEET_BUDGETS = "Budgets"
 SHEET_TRANSACTIONS = "Transactions"
 SHEET_SUMMARY = "Summary"
+SHEET_RULES = "MerchantRules"
+
+# Transactions columns beyond the original five (Date..Notes).
+TRANSACTION_EXTRA_HEADERS = {6: "Source", 7: "ExternalID"}
+RULES_HEADER = ["Keyword", "Category", "Sub-category", "Note prompt"]
 
 
 def open_workbook(path=WORKBOOK_PATH):
@@ -113,3 +119,68 @@ def load_income_budgets(wb):
 def get_spendable_income(wb):
     """Sum of income sub-category budgets = spendable income."""
     return sum(amt for _, _, amt in load_income_budgets(wb))
+
+
+# ---------------------------------------------------------------------------
+# Import support: Source / ExternalID columns and merchant rules
+# ---------------------------------------------------------------------------
+def ensure_transaction_columns(wb):
+    """Add 'Source' and 'ExternalID' headers to Transactions if missing.
+    Rows without a Source are treated as manual entries."""
+    ws = wb[SHEET_TRANSACTIONS]
+    for col, name in TRANSACTION_EXTRA_HEADERS.items():
+        cell = ws.cell(row=1, column=col)
+        if cell.value is None:
+            cell.value = name
+            cell._style = copy(ws.cell(row=1, column=5)._style)
+
+
+def load_existing_transactions(wb):
+    """Return [{'when', 'price', 'external_id'}] for every Transactions row."""
+    ws = wb[SHEET_TRANSACTIONS]
+    out = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        when, _cat, _sub, price, _notes, _src, ext = (row + (None,) * 7)[:7]
+        if price is None:
+            continue
+        out.append({
+            "when": when,
+            "price": float(price),
+            "external_id": str(ext).strip() if ext else "",
+        })
+    return out
+
+
+def ensure_rules_sheet(wb, seed_rows):
+    """Return the MerchantRules sheet, creating it (with seed rules) if absent."""
+    if SHEET_RULES in wb.sheetnames:
+        return wb[SHEET_RULES]
+    ws = wb.create_sheet(SHEET_RULES)
+    ws.append(RULES_HEADER)
+    for row in seed_rows:
+        ws.append(list(row))
+    for letter, width in zip("ABCD", (24, 16, 18, 34)):
+        ws.column_dimensions[letter].width = width
+    return ws
+
+
+def load_merchant_rules(wb):
+    """Return [(keyword, category, sub_category, note_prompt)], lowercased keyword.
+    A blank sub-category means 'always ask me'."""
+    ws = wb[SHEET_RULES]
+    rules = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        kw, cat, sub, prompt = (row + (None,) * 4)[:4]
+        if not kw or not str(kw).strip():
+            continue
+        rules.append((
+            str(kw).strip().lower(),
+            str(cat).strip() if cat else "",
+            str(sub).strip() if sub else "",
+            str(prompt).strip() if prompt else "",
+        ))
+    return rules
+
+
+def append_merchant_rule(wb, keyword, category, sub):
+    wb[SHEET_RULES].append([keyword, category, sub, ""])
