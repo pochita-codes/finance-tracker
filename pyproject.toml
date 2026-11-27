@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finance-tracker"
+version = "0.2.0"
+description = "A terminal tool for logging expenses and income into an Excel workbook."
+requires-python = ">=3.9"
+dependencies = ["openpyxl>=3.1", "rich", "plotext"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
